@@ -36,9 +36,11 @@ from pathlib import Path
 REQ_RE = re.compile(r"\bR(\d+)\b")
 ROW_RE = re.compile(r"^\|\s*(R\d+)\s*\|([^|]*)\|([^|]*)\|([^|]*)\|")
 
+REQUIREMENTS_DOC = "requirements.md"
+
 
 def find_requirements(root: Path, feature: str) -> set[str]:
-    req_file = root / "harness" / "specs" / feature / "requirements.md"
+    req_file = root / "harness" / "specs" / feature / REQUIREMENTS_DOC
     if not req_file.is_file():
         return set()
     return {f"R{m}" for m in REQ_RE.findall(req_file.read_text(encoding="utf-8"))}
@@ -343,7 +345,7 @@ def _bootstrap_pending(root: Path) -> bool:
         return False
     done = _done_features(root)
     return any(
-        entry.is_dir() and (entry / "requirements.md").is_file() and entry.name not in done
+        entry.is_dir() and (entry / REQUIREMENTS_DOC).is_file() and entry.name not in done
         for entry in sorted(specs_dir.iterdir())
     )
 
@@ -395,7 +397,7 @@ def _feature_names(
         )
         return None
     specs_dir = root / "harness" / "specs"
-    if not (specs_dir / feature / "requirements.md").is_file():
+    if not (specs_dir / feature / REQUIREMENTS_DOC).is_file():
         print(f"error: unknown feature (no requirements.md): {feature}", file=sys.stderr)
         return None
     return [feature]

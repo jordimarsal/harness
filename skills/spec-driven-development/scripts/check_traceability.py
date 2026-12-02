@@ -49,12 +49,62 @@ ATTR_RE = re.compile(r"(?im)^\s*feature\s*:\s*([a-z0-9_-]+)\s*$")
 MD_GLOB = "*.md"
 IMPL_TEST_EXTS = ("*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.mts", "*.cts")
 
+REQUIREMENTS_DOC = "requirements.md"
+
 
 def find_requirements(specs_dir: Path, feature: str) -> set[str]:
-    req_file = specs_dir / feature / "requirements.md"
+    req_file = specs_dir / feature / REQUIREMENTS_DOC
     if not req_file.is_file():
         return set()
     return {f"R{m}" for m in REQ_RE.findall(req_file.read_text(encoding="utf-8"))}
+
+
+def _impl_stem(impl_name: str) -> str:
+    """Feature name encoded in an `impl_<feature>.md` file name (name kept otherwise)."""
+    if impl_name.startswith("impl_") and impl_name.endswith(".md"):
+        return impl_name[len("impl_") : -len(".md")]
+    return impl_name
+
+
+def _owns_rows(
+    text: str, impl_name: str, feature: str | None, statuses: dict[str, str]
+) -> bool:
+    """Whether a globbed file's rows count for `feature` (v1.1 attribution rule).
+
+    Attribution: a `feature: <name>` attribute line wins; without one, a file
+    named `impl_<feature>.md` is attributed to `<feature>` (harness repos that
+    encode ownership in the file name). Anything else is left unattributed and
+    its rows are ignored.
+    """
+    if feature is None:
+        return True
+    owner = ATTR_RE.search(text)
+    if owner is not None:
+        return owner.group(1) == feature
+    if _impl_stem(impl_name) != feature:
+        statuses.setdefault("__unattributed__", impl_name)
+        return False
+    return True
+
+
+def _fold_row(
+    m: "re.Match[str]", merged: dict[str, list[str]], statuses: dict[str, str]
+) -> None:
+    """Fold one parsed traceability row into the merged tables."""
+    req = m.group(1)
+    statuses.setdefault(req, m.group(4).strip())
+    tests = merged.setdefault(req, [])
+    for t in (t for t in re.split(r"[,\s]+", m.group(2).strip()) if t):
+        if t not in tests:
+            tests.append(t)
+
+
+def _fold_rows(text: str, merged: dict[str, list[str]], statuses: dict[str, str]) -> None:
+    """Fold every traceability row (`| R<n> | tests | impl | status |`) in `text`."""
+    for line in text.splitlines():
+        m = ROW_RE.match(line)
+        if m is not None:
+            _fold_row(m, merged, statuses)
 
 
 def _merge_impl_table(
@@ -64,35 +114,9 @@ def _merge_impl_table(
     merged: dict[str, list[str]],
     statuses: dict[str, str],
 ) -> None:
-    """Fold one externally-globbed file's rows into the merged tables (v1.1).
-
-    Attribution: a `feature: <name>` attribute line wins; without one, a file
-    named `impl_<feature>.md` is attributed to `<feature>` (harness repos that
-    encode ownership in the file name). Anything else is left unattributed and
-    its rows are ignored.
-    """
-    owner = ATTR_RE.search(text)
-    if owner is not None:
-        if feature is not None and owner.group(1) != feature:
-            return
-    elif feature is not None:
-        stem = impl_name
-        if stem.startswith("impl_") and stem.endswith(".md"):
-            stem = stem[len("impl_") : -len(".md")]
-        if stem != feature:
-            statuses.setdefault("__unattributed__", impl_name)
-            return
-    for line in text.splitlines():
-        m = ROW_RE.match(line)
-        if m is None:
-            continue
-        req = m.group(1)
-        tests = [t for t in re.split(r"[,\s]+", m.group(2).strip()) if t]
-        statuses.setdefault(req, m.group(4).strip())
-        merged.setdefault(req, [])
-        for t in tests:
-            if t not in merged[req]:
-                merged[req].append(t)
+    """Fold one externally-globbed file's rows into the merged tables (v1.1)."""
+    if _owns_rows(text, impl_name, feature, statuses):
+        _fold_rows(text, merged, statuses)
 
 
 def collect_tables(
@@ -106,17 +130,7 @@ def collect_tables(
     statuses: dict[str, str] = {}
     # Feature-directory tables: every *.md belongs to this feature by scope.
     for md in sorted((specs_dir / feature).glob(MD_GLOB)):
-        for line in md.read_text(encoding="utf-8").splitlines():
-            m = ROW_RE.match(line)
-            if m is None:
-                continue
-            req = m.group(1)
-            tests = [t for t in re.split(r"[,\s]+", m.group(2).strip()) if t]
-            statuses.setdefault(req, m.group(4).strip())
-            merged.setdefault(req, [])
-            for t in tests:
-                if t not in merged[req]:
-                    merged[req].append(t)
+        _fold_rows(md.read_text(encoding="utf-8"), merged, statuses)
     # Externally globbed tables (harness-style impl_* files): attribution rule.
     for pattern in impl_globs:
         for impl in sorted(root.glob(pattern)):
@@ -307,7 +321,7 @@ def _selected_features(specs_dir: Path) -> list[str]:
     return sorted(
         p.name
         for p in specs_dir.iterdir()
-        if p.is_dir() and (p / "requirements.md").is_file()
+        if p.is_dir() and (p / REQUIREMENTS_DOC).is_file()
     )
 
 
@@ -337,7 +351,7 @@ def _feature_names(
             )
             return None
         return names
-    if not (specs_dir / feature / "requirements.md").is_file():
+    if not (specs_dir / feature / REQUIREMENTS_DOC).is_file():
         print(f"error: unknown feature (no requirements.md): {feature}", file=sys.stderr)
         return None
     return [feature]
