@@ -28,6 +28,7 @@ if [ -z "$STACK" ]; then
   elif [ -f "requirements.txt" ] || [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then STACK="python"
   elif [ -f "go.mod" ]; then STACK="go"
   elif [ -f "Cargo.toml" ]; then STACK="rust"
+  elif [ -f "project.godot" ]; then STACK="gdscript"
   else STACK="generic"
   fi
 fi
@@ -239,6 +240,27 @@ case "$STACK" in
     else
       [ "$JSON" -eq 1 ] && SKIPPED+=("staticcheck: not installed")
       [ "$JSON" -eq 1 ] || echo "## SAST: staticcheck — SKIPPED (not installed; go install honnef.co/go/tools/cmd/staticcheck@latest)"
+    fi
+    ;;
+  gdscript)
+    # Godot has no package manager: addons are vendored under addons/ and are
+    # part of the review surface. The honest state is skip-with-reason, never
+    # a fake clean (R5 of the gdscript stack design).
+    [ "$JSON" -eq 1 ] && SKIPPED+=("dependency scan: not applicable — Godot has no package manager; addons/ are vendored and MUST be reviewed at the gate")
+    [ "$JSON" -eq 1 ] || echo "## Dependency scan — SKIPPED (Godot has no package manager; addons/ are vendored and MUST be reviewed at the gate)"
+    # gdlint executes with gdtoolkit on PATH; findings are surfaced, never
+    # HIGH (lint reports quality issues, not proven vulnerabilities).
+    if command -v gdlint >/dev/null 2>&1; then
+      [ "$JSON" -eq 0 ] && echo "## SAST: gdlint"
+      if ! gdlint . > "$REPORT" 2>&1; then
+        [ "$JSON" -eq 0 ] && tail -n 20 "$REPORT"
+        [ "$JSON" -eq 1 ] && SKIPPED+=("gdlint: findings — run 'gdlint .'")
+      else
+        [ "$JSON" -eq 0 ] && echo "gdlint clean"
+      fi
+    else
+      [ "$JSON" -eq 1 ] && SKIPPED+=("gdlint: not on PATH (install: uv tool install gdtoolkit)")
+      [ "$JSON" -eq 1 ] || echo "## SAST: gdlint — SKIPPED (not on PATH; install: uv tool install gdtoolkit)"
     fi
     ;;
   java|android)

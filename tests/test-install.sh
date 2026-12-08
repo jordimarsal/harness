@@ -596,6 +596,32 @@ test_go_stack() {
   assert_grep "$t" "table-driven" "$d/docs/conventions.md"
   assert_grep "$t" "log/slog" "$d/docs/conventions.md"
 }
+test_gdscript_stack() {
+  local t="gdscript stack installs test/build commands and conventions chunk"
+  run_test "$t"
+  local d; d=$(new_project "gd-stack")
+  touch "$d/project.godot"
+  # Hermetic PATH (no godot anywhere): deterministic warn path — commands are
+  # written as-is, the missing toolchain is surfaced; the two-tier gate
+  # degrades to the engine smoke-load (still needs the binary).
+  local p; p="$(hermetic_bin)" || {
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: hermetic bin incomplete"); return
+  }
+  (cd "$d" && PATH="$p" "$INIT" --tool=opencode > "$d/init-output.txt" 2>&1) || {
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: init.sh exited non-zero"); return
+  }
+  PASS=$((PASS + 1))
+  assert_grep "$t" "Detected stack: gdscript" "$d/init-output.txt"
+  assert_grep "$t" "godot --headless --path . --quit" "$d/opencode.json"
+  assert_grep "$t" "godot not found on PATH" "$d/init-output.txt"
+  # Conventions chunk composed through generate_conventions (R3/R4).
+  assert_grep "$t" "## Code quality" "$d/docs/conventions.md"
+  assert_grep "$t" "gdformat" "$d/docs/conventions.md"
+  assert_grep "$t" "GdUnitTestSuite" "$d/docs/conventions.md"
+  assert_grep "$t" "push_error" "$d/docs/conventions.md"
+  assert_grep "$t" "strings.csv" "$d/docs/conventions.md"
+  assert_grep "$t" "balance.json" "$d/docs/conventions.md"
+}
 
 test_conventional_commits() {
   local t="conventional commits enforced on every install (any option, even --hybrid)"
@@ -1056,6 +1082,44 @@ test_security_audit_go_stack() {
   assert_grep "$t" '"protocol":1' "$d/audit-go.json"
   assert_grep "$t" '"mode":"automated"' "$d/audit-go.json"
   assert_grep "$t" "go vet: go not on PATH" "$d/audit-go.json"
+}
+test_security_audit_gdscript_stack() {
+  local t="security-audit on gdscript stack: skip-with-reason and JSON contract"
+  run_test "$t"
+  local d; d=$(new_project "sec-audit-gd")
+  touch "$d/project.godot"
+  (cd "$d" && "$INIT" --tool=claude --modules=security-audit >/dev/null) || {
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: init.sh exited non-zero"); return
+  }
+  PASS=$((PASS + 1))
+  # Hermetic PATH: no godot, no gdlint — deterministic degradation: the
+  # dependency scan is skip-with-reason (no package manager), gdlint recorded
+  # as not installed.
+  local p; p="$(hermetic_bin)" || {
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: hermetic bin incomplete"); return
+  }
+  if (cd "$d" && PATH="$p" bash harness/tools/audit-security.sh > audit-gd.txt 2>&1); then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: audit-security.sh non-zero without Godot toolchain")
+    echo "    FAIL: gdscript-stack audit should degrade with exit 0"
+    echo "    report contents (first lines):"
+    sed -n '1,15p' "$d/audit-gd.txt" 2>/dev/null | sed 's/^/      /'
+  fi
+  assert_grep "$t" "stack: gdscript" "$d/audit-gd.txt"
+  assert_grep "$t" "Dependency scan — SKIPPED" "$d/audit-gd.txt"
+  assert_grep "$t" "gdlint — SKIPPED" "$d/audit-gd.txt"
+  # JSON mode: protocol v1 with the gdscript stack, automated mode, recorded skips.
+  if (cd "$d" && PATH="$p" bash harness/tools/audit-security.sh --json > audit-gd.json 2>/dev/null); then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1)); FAILED_NAMES+=("$t: --json exited non-zero"); return
+  fi
+  assert_grep "$t" '"stack":"gdscript"' "$d/audit-gd.json"
+  assert_grep "$t" '"protocol":1' "$d/audit-gd.json"
+  assert_grep "$t" '"mode":"automated"' "$d/audit-gd.json"
+  assert_grep "$t" "gdlint: not on PATH" "$d/audit-gd.json"
+  assert_grep "$t" "no package manager" "$d/audit-gd.json"
 }
 
 test_gauntlet_module() {
@@ -2633,6 +2697,7 @@ test_verify_script_runs
 test_python_stack
 test_python_uv_default
 test_go_stack
+test_gdscript_stack
 test_conventional_commits
 test_module_manifests_valid
 test_modules_install
@@ -2647,6 +2712,7 @@ test_clarity_module
 test_project_scanner_module
 test_security_audit_module
 test_security_audit_go_stack
+test_security_audit_gdscript_stack
 test_gauntlet_module
 test_modules_install_strict
 test_audit_json_output

@@ -114,6 +114,11 @@ elif [ -f "Cargo.toml" ]; then
   TEST_CMD="cargo test 2>&1"
 elif [ -f "go.mod" ]; then
   TEST_CMD="go test ./... -race -count=1 2>&1"
+elif [ -f "project.godot" ] && [ -f "addons/gdUnit4/runtest.sh" ]; then
+  # Two-tier gate, mirroring init.sh: vendored gdUnit4 runner when present.
+  TEST_CMD="./addons/gdUnit4/runtest.sh -a res://tests 2>&1"
+elif [ -f "project.godot" ]; then
+  TEST_CMD="godot --headless --path . --quit 2>&1"
 elif [ -f "build.gradle" ]; then
   TEST_CMD="./gradlew test 2>&1"
 elif [ -f "pom.xml" ]; then

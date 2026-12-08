@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.13.0 — 2026-12-08
+
+- **feat(gdscript)**: GDScript (Godot 4) joins as the 9th stack. Detection via
+  a root `project.godot`; the test gate is two-tier — the vendored gdUnit4
+  runner (`./addons/gdUnit4/runtest.sh -a res://tests`) when the addon is
+  present, the engine smoke-load (`godot --headless --path . --quit`)
+  otherwise, so a project that does not parse still fails the gate.
+- Conventions chunk (`templates/conventions/gdscript.md`): `gdformat`/`gdlint`
+  at zero warnings, typed GDScript, the house `res://` layout (`core/defs`,
+  `app`, `ui`, `data`, `locale`, `assets`, `tests`) with `core/` as pure
+  scene-tree-free domain; ignored Godot error codes are review-blocking;
+  user-facing strings via `tr()`; balance numbers only through
+  `data/balance.json`.
+- security-audit: the dependency scan is recorded skip-with-reason (Godot has
+  no package manager — vendored `addons/` are gate-review surface); `gdlint`
+  executes when gdtoolkit is on PATH.
+- check-traceability recognizes GDScript tests (`func` definitions under
+  `tests/`), mirroring the Go helper.
+- The 11 module manifests accept the new stack; hybrid template lands as
+  `templates/stacks/gdscript/CLAUDE.md.tpl` (the byte-budget glob picks it up).
+- Satellites wired: farga-core scaffolds the layout on `--language gdscript`,
+  buildwright allowlists godot/gdtoolkit/gdUnit4 commands, and farga's wizard
+  offers the language. Spec:
+  `docs/superpowers/specs/2026-12-08-gdscript-stack-design.md`.
+
 ## v0.12.3 — 2026-11-27
 
 - **fix(init-verify)**: a project's own `package.json` test script wins over the

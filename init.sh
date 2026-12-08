@@ -363,7 +363,7 @@ fi
 
 # ── Stack detection ────────────────────────────────────
 detect_stack() {
-  # Priority: TypeScript > Node > Android > Java > Python > Go > Rust > Generic
+  # Priority: TypeScript > Node > Android > Java > Python > Go > Rust > GDScript > Generic
   if [ -f "tsconfig.json" ]; then
     echo "typescript"
     return
@@ -390,6 +390,10 @@ detect_stack() {
   fi
   if [ -f "Cargo.toml" ]; then
     echo "rust"
+    return
+  fi
+  if [ -f "project.godot" ]; then
+    echo "gdscript"
     return
   fi
   echo "generic"
@@ -622,6 +626,22 @@ case "$STACK" in
   rust)
     TEST_CMD="cargo test"
     BUILD_CMD="cargo build"
+    ;;
+  gdscript)
+    # Two-tier gate: the vendored gdUnit4 runner when the addon is present,
+    # the engine smoke-load otherwise — a project that does not parse fails
+    # either way (no main scene is a scaffold concern, not a gate one).
+    if [ -f "addons/gdUnit4/runtest.sh" ]; then
+      TEST_CMD="./addons/gdUnit4/runtest.sh -a res://tests"
+    else
+      TEST_CMD="godot --headless --path . --quit"
+    fi
+    BUILD_CMD="echo 'no build step for godot -- exports are project-specific'"
+    # No fallback runner exists without the binary: commands are written
+    # as-is, the missing toolchain is surfaced (same philosophy as go).
+    if ! command -v godot >/dev/null 2>&1; then
+      warn "godot not found on PATH — commands assume the Godot 4.x binary (install: https://godotengine.org/download)"
+    fi
     ;;
   generic)
     TEST_CMD="echo 'configure test command'"
